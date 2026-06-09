@@ -7,6 +7,7 @@ import datasets
 import logging
 import stanza
 import random
+import json
 from word_generator import WordGenerator
 
 logger = logging.getLogger(__name__)
@@ -184,7 +185,75 @@ def _fetch_last_processed_id(api, app_name):
     return next(e.in_reply_to_status_id for e in items if e.source == app_name and e.in_reply_to_status_id is not None)
 
 
+def run_server_mode(args):
+    """Start an HTTP server exposing _formulate_reply_text() for Cloudflare Container usage."""
+    from http.server import HTTPServer, BaseHTTPRequestHandler
+
+    # Remove all handlers associated with the root logger object.
+    for handler in logging.root.handlers[:]:
+        logging.root.removeHandler(handler)
+
+    lvl = logging.DEBUG if args.verbose else logging.INFO
+    logging.basicConfig(level=lvl)
+
+    logger.info("Loading models for server mode...")
+    word_generator = WordGenerator(
+        device=args.device,
+        forward_model_path=args.forward_model_path,
+        inverse_model_path=args.inverse_model_path,
+        blacklist_path=args.blacklist_path,
+        quantize=args.quantize,
+    )
+    logger.info("Models loaded. Starting HTTP server.")
+
+    class GenerateHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path == "/generate":
+                content_length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(content_length)
+                try:
+                    data = json.loads(body)
+                    text = data.get("text", "")
+                    author_name = data.get("author_name", "user")
+                    max_len = data.get("max_len", MAX_TWEET_LENGTH)
+                    reply = _formulate_reply_text(word_generator, text, author_name, max_len=max_len)
+                    response = json.dumps({"reply": reply})
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(response.encode("utf-8"))
+                except Exception as e:
+                    logger.exception("Error generating reply")
+                    error_response = json.dumps({"error": str(e)})
+                    self.send_response(500)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(error_response.encode("utf-8"))
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_GET(self):
+            if self.path == "/health":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "ok"}).encode("utf-8"))
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), GenerateHandler)
+    logger.info(f"Server listening on 0.0.0.0:{port}")
+    server.serve_forever()
+
+
 def main(args):
+    if args.server_mode:
+        run_server_mode(args)
+        return
+
     api_key = os.environ.get("TWITTER_API_KEY")
     api_secret = os.environ.get("TWITTER_API_SECRET")
     access_token = os.environ.get("TWITTER_ACCESS_TOKEN")
@@ -269,6 +338,10 @@ if __name__ == "__main__":
     parser.add_argument("--log-file", type=str, help="Log to this file")
     parser.add_argument("--wotd-mode", action="store_true", help="Tweet a word of the day and quit")
     parser.add_argument("--verbose", action="store_true", help="Verbose logging")
+    parser.add_argument(
+        "--server-mode", action="store_true",
+        help="Start an HTTP server exposing /generate endpoint instead of running the polling loop",
+    )
     args = parser.parse_args()
 
     try:

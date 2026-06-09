@@ -32,4 +32,6 @@ RUN [ "/bin/bash", "-c", "source activate title_maker_pro && python -c 'from tra
 COPY ./title_maker_pro title_maker_pro
 COPY ./build build
 
-ENTRYPOINT ["/bin/bash", "-c", "source activate title_maker_pro && source build/env_vars.sh && python title_maker_pro/twitter_bot.py --forward-model-path build/forward-dictionary-model-v1 --inverse-model-path build/inverse-dictionary-model-v1 --blacklist-path build/blacklist.pickle"]
+EXPOSE 8080
+
+ENTRYPOINT ["/bin/bash", "-c", "source activate title_maker_pro && python title_maker_pro/twitter_bot.py --server-mode --forward-model-path build/forward-dictionary-model-v1 --inverse-model-path build/inverse-dictionary-model-v1 --blacklist-path build/blacklist.pickle"]

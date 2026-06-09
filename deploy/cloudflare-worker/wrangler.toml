@@ -1,0 +1,27 @@
+name = "wordforge-twitter-bot"
+main = "index.ts"
+compatibility_date = "2024-09-23"
+
+# Cron trigger: runs every minute to check for new mentions
+[triggers]
+crons = ["*/1 * * * *"]
+
+# KV namespace binding for bot state (last_processed_id)
+[[kv_namespaces]]
+binding = "BOT_STATE"
+id = "<KV_NAMESPACE_ID>"          # Replace with actual KV namespace ID after `wrangler kv:namespace create BOT_STATE`
+preview_id = "<KV_PREVIEW_ID>"    # Replace with preview namespace ID for local dev
+
+# Cloudflare Container service binding for ML inference
+# The container runs the GPT-2 inference server (twitter_bot.py --server-mode)
+[containers]
+  [containers.ML_CONTAINER]
+  image = "registry.example.com/wordforge-twitter-bot:latest"  # Replace with actual container registry path
+  max_instances = 1
+
+# Secrets (set via `wrangler secret put <NAME>`):
+# - TWITTER_API_KEY
+# - TWITTER_API_SECRET
+# - TWITTER_ACCESS_TOKEN
+# - TWITTER_ACCESS_SECRET
+# - TWITTER_BOT_USER_ID
